@@ -112,3 +112,6 @@ dialog::backdrop{background:#03070ac9}.dialog-head{display:flex;justify-content:
 @media(max-width:600px){.globe-panel{height:470px}.map-legend{gap:5px 9px}.map-legend .category{font-size:.58rem}.event-card h3{font-size:1.6rem}.feed{height:450px}}
 
 .toggle[hidden]{display:none}
+
+.map-legend,.map-head,.timeline{flex-shrink:0}
+@media(max-width:600px){.map-surface{min-height:255px}}
