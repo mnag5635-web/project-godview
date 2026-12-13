@@ -1,0 +1,6 @@
+node_modules/
+Project_Godview.html
+*.log
+.openai/.cache/
+dist/snapshots/
+dist/version.json

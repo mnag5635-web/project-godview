@@ -1,0 +1,142 @@
+import { classifyHeadline, headlineLocation, rssArticles } from './news.js';
+
+const query = new URLSearchParams({
+  query: '(earthquake OR wildfire OR flooding OR sanctions OR ceasefire OR ransomware OR "data breach" OR "shipping disruption" OR "election results" OR cyberattack) sourcelang:english',
+  mode:'ArtList', format:'json', maxrecords:'120', timespan:'7d', sort:'DateDesc'
+});
+
+export const providers = [
+  { id:'usgs', name:'USGS', interval:60000, about:'Worldwide earthquakes of magnitude 4.5 and above, past 7 days.', docs:'https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php', url:'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_week.geojson' },
+  { id:'nasa', name:'NASA EONET', about:'Open natural events with observations from the past 30 days.', docs:'https://eonet.gsfc.nasa.gov/docs/v3', url:'https://eonet.gsfc.nasa.gov/api/v3/events?status=open&days=30&limit=120' },
+  { id:'cisa', name:'CISA KEV', interval:600000, about:'Known Exploited Vulnerabilities catalog additions. The date marks the catalog entry.', docs:'https://github.com/cisagov/kev-data', url:'https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json' },
+  { id:'nws', name:'US National Weather Service', about:'Active severe or extreme US weather alerts.', docs:'https://www.weather.gov/documentation/services-web-api', url:'https://api.weather.gov/alerts/active?severity=Extreme%2CSevere' },
+  { id:'gdacs', name:'GDACS', about:'Global Disaster Alert and Coordination System releases for earthquakes, tropical cyclones, floods, volcanoes and wildfires.', docs:'https://www.gdacs.org/', url:'https://www.gdacs.org/gdacsapi/api/events/geteventlist/MAP' },
+  { id:'gdelt', name:'GDELT news index', about:'Selected English-language world news, past 7 days. Dates mark indexing. Points mark headline mentions.', docs:'https://blog.gdeltproject.org/gdelt-doc-2-0-api-debuts/', url:'https://api.gdeltproject.org/api/v2/doc/doc?' + query },
+  { id:'bbc-world', name:'BBC World', format:'rss', about:'BBC world headlines. Map points mark headline mentions.', docs:'https://www.bbc.com/news/world', url:'https://feeds.bbci.co.uk/news/world/rss.xml' },
+  { id:'guardian-world', name:'The Guardian World', format:'rss', about:'Global reporting from The Guardian. Points mark headline mentions.', docs:'https://www.theguardian.com/world', url:'https://www.theguardian.com/world/rss' },
+  { id:'guardian-business', name:'The Guardian Business', format:'rss', category:'economy', about:'Economy and business headlines. Points mark headline mentions.', docs:'https://www.theguardian.com/business', url:'https://www.theguardian.com/business/rss' },
+  { id:'bc-cyber', name:'BleepingComputer', format:'rss', category:'cyber', about:'Cybersecurity and technology headlines with links to original reporting.', docs:'https://www.bleepingcomputer.com/', url:'https://www.bleepingcomputer.com/feed/' }
+];
+
+const locations = [
+  ['New York',-74,40.71],['Los Angeles',-118.24,34.05],['San Francisco',-122.42,37.77],['Chicago',-87.63,41.88],['Toronto',-79.38,43.65],['Ottawa',-75.69,45.42],['Mexico City',-99.13,19.43],['Buenos Aires',-58.38,-34.6],['Sao Paulo',-46.63,-23.55],['Lima',-77.04,-12.05],['Caracas',-66.9,10.48],['Havana',-82.37,23.11],['Bogot�',-74.07,4.71],['London',-.13,51.5],['Paris',2.35,48.86],['Berlin',13.4,52.52],['Brussels',4.35,50.85],['Rome',12.5,41.9],['Madrid',-3.7,40.42],['Warsaw',21,52.23],['Kyiv',30.52,50.45],['Moscow',37.62,55.76],['Istanbul',28.98,41.01],['Cairo',31.24,30.04],['Nairobi',36.82,-1.29],['Johannesburg',28.04,-26.2],['Khartoum',32.56,15.5],['Addis Ababa',38.76,9.03],['Lagos',3.38,6.52],['Dubai',55.27,25.2],['Doha',51.53,25.29],['Tehran',51.39,35.69],['Baghdad',44.37,33.32],['Damascus',36.28,33.51],['Beirut',35.5,33.89],['Tel Aviv',34.78,32.08],['Gaza',34.47,31.51],['Riyadh',46.68,24.69],['Kabul',69.17,34.52],['Islamabad',73.05,33.72],['Karachi',67,24.86],['Dhaka',90.41,23.81],['New Delhi',77.21,28.61],['Mumbai',72.88,19.08],['Bengaluru',77.59,12.97],['Hyderabad',78.49,17.39],['Colombo',79.86,6.93],['Chennai',80.27,13.08],['Kathmandu',85.32,27.72],['Beijing',116.41,39.9],['Shanghai',121.47,31.23],['Hong Kong',114.17,22.32],['Taipei',121.56,25.04],['Seoul',126.98,37.57],['Tokyo',139.69,35.68],['Manila',120.98,14.6],['Bangkok',100.5,13.76],['Singapore',103.82,1.35],['Jakarta',106.84,-6.21],['Hanoi',105.83,21.03],['Sydney',151.21,-33.87],['Melbourne',144.96,-37.81],['Auckland',174.76,-36.85],['Honolulu',-157.86,21.31]
+].map(([label,lon,lat])=>({label,coords:[lon,lat],match:new RegExp('\\b'+label+'\\b','i')}));
+
+export function safeUrl(value) {
+  try {
+    const url=new URL(value);
+    return ['https:','http:'].includes(url.protocol)&&!url.username&&!url.password?url.href:null;
+  } catch { return null; }
+}
+
+export function coordinates(point) {
+  if(!Array.isArray(point)||!Number.isFinite(point[0])||!Number.isFinite(point[1])) return null;
+  const [lon,lat]=point;
+  return Math.abs(lon)<=180&&Math.abs(lat)<=90?[lon,lat]:null;
+}
+
+function areaPoint(geometry) {
+  const polygon=geometry?.type==='Polygon'?geometry.coordinates:geometry?.type==='MultiPolygon'?geometry.coordinates?.[0]:null;
+  const ring=polygon?.[0]?.map(coordinates).filter(Boolean)||[];
+  if(ring.length<3) return null;
+  const radians=ring.map(p=>p[0]*Math.PI/180);
+  const sum=fn=>radians.reduce((n,a)=>n+fn(a),0);
+  return [Math.atan2(sum(Math.sin),sum(Math.cos))*180/Math.PI,ring.reduce((n,p)=>n+p[1],0)/ring.length];
+}
+
+const array=data=>{if(!Array.isArray(data)) throw Error('Unexpected feed format');return data;};
+const clean=(value,limit=220)=>typeof value==='string'?value.trim().replace(/\s+/g,' ').slice(0,limit):'';
+
+const adapters={
+  usgs:raw=>array(raw.features).filter(f=>f.properties?.type==='earthquake').map(f=>{
+    const p=f.properties, depth=f.geometry?.coordinates?.[2];
+    return {id:f.id,title:p.title,time:p.time,place:p.place,coords:coordinates(f.geometry?.coordinates),short:'M'+p.mag+' earthquake',category:'nature',kind:'Earthquake observation',description:'USGS catalogued this earthquake. Automatic locations and magnitudes may be revised.',metric:'Magnitude '+p.mag+(Number.isFinite(depth)?' � Depth '+Math.round(depth)+' km':''),url:p.url};
+  }),
+  nasa:raw=>array(raw.events).map(e=>{
+    const observation=(e.geometry||[]).filter(g=>Number.isFinite(Date.parse(g.date))).sort((a,b)=>Date.parse(b.date)-Date.parse(a.date))[0];
+    const point=observation?.type==='Point'?coordinates(observation.coordinates):areaPoint(observation);
+    const category=/storm|snow|ice|temp|dust/i.test(e.categories?.[0]?.id||'')?'weather':'nature';
+    return {id:e.id,title:e.title,time:observation?.date,place:point?'Reported observation area':'Location unavailable',coords:point,short:e.categories?.[0]?.title,category,kind:'NASA event record',description:e.description||'NASA EONET lists this as an open natural event. The time refers to its most recent recorded observation.',url:e.sources?.find(s=>safeUrl(s.url))?.url||e.link};
+  }),
+  cisa:raw=>array(raw.vulnerabilities).map(v=>({
+    id:v.cveID,title:v.vulnerabilityName||v.cveID,time:v.dateAdded,place:'Location unspecified',coords:null,short:v.cveID,category:'cyber',kind:'Cyber advisory',description:'CISA added this entry to its Known Exploited Vulnerabilities catalog. The date refers to the catalog addition. Incident timing and location are unspecified.',metric:[v.vendorProject,v.product,v.cveID].filter(Boolean).join(' � '),url:'https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext='+encodeURIComponent(v.cveID||'')
+  })),
+  nws:raw=>array(raw.features).map(f=>{
+    const p=f.properties||{}, point=areaPoint(f.geometry);
+    return {id:p.id||f.id,title:p.headline||p.event,time:p.sent,place:p.areaDesc,coords:point,short:p.event,category:'weather',kind:'Active US weather alert',description:point?'An active National Weather Service alert. The marker approximates the supplied alert area.':'An active National Weather Service alert. This record supplies no polygon.',metric:p.severity,url:p['@id']||f.id};
+  }),
+  gdacs:raw=>array(raw.features).map(f=>{
+    const p=f.properties||{};
+    const point=f.geometry?.type==='Point'?coordinates(f.geometry.coordinates):areaPoint(f.geometry);
+    const severity=String(p.alertlevel||'').toLowerCase();
+    const weather=['TC','FL','DR'].includes(p.eventtype);
+    const title=p.name||p.description||p.htmldescription;
+    const id=p.eventid==null?f.id:p.eventtype+':'+p.eventid;
+    const url=safeUrl(p.url?.report)||'https://www.gdacs.org/report.aspx?eventtype='+encodeURIComponent(p.eventtype||'')+'&eventid='+encodeURIComponent(p.eventid||'');
+    return {id,title,time:p.todate||p.fromdate,place:p.country||'Reported alert area',coords:point,short:p.country||p.eventtype,category:weather?'weather':'nature',kind:'GDACS disaster alert',description:'GDACS lists this alert for the reported area. The displayed time refers to the source’s event-period end, or its start if the end is unavailable.',metric:p.alertlevel?String(p.alertlevel)+' alert':null,severity,url};
+  }),
+  gdelt:raw=>array(raw.articles||((Object.keys(raw).length===0)?[]:null)).map(a=>{
+    const date=String(a.seendate).match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/);
+    return newsEvent(a,{name:'GDELT news index'},date?date.slice(1,4).join('-')+'T'+date.slice(4).join(':')+'Z':null,'Indexed news report');
+  })
+};
+
+function newsEvent(article,provider,time,kind){
+  const title=String(article.title||'');
+  const point=headlineLocation(title,locations);
+  const category=classifyHeadline(title,provider.category||'news');
+  return {id:article.url,title,time,place:point?point.label+' · headline mention':'Location unspecified',
+    coords:point?.coords||null,short:point?.label,category,kind:category==='cyber'?'Reported cyber news':kind,
+    description:point?'The marker represents a place named in the headline. Open the original report for context.':'Open the original report for context.',
+    url:article.url,sourceLabel:article.domain||provider.name};
+}
+
+export function normalize(provider,raw) {
+  const seen=new Set();
+  const items=provider.format==='rss'?array(raw.articles).map(a=>newsEvent(a,provider,a.published,'Published headline')):adapters[provider.id](raw);
+  return items.flatMap(item=>{
+    const parsed=typeof item.time==='number'?item.time:item.time?Date.parse(item.time):NaN;
+    const title=clean(item.title), url=safeUrl(item.url);
+    const id=provider.id+':'+item.id;
+    const key=title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ');
+    if(!item.id || !title || !Number.isFinite(parsed) || seen.has(id) || (provider.id==='gdelt' && seen.has(key))) return [];
+    seen.add(id);seen.add(key);
+    return [{...item,id,provider:provider.id,title,time:new Date(parsed).toISOString(),short:clean(item.short,48),description:clean(item.description,700),place:clean(item.place)||'Location unspecified',metric:clean(item.metric),sources:[{label:clean(item.sourceLabel)||provider.name,url:url||provider.docs}]}];
+  }).sort((a,b)=>b.time.localeCompare(a.time)).slice(0,175);
+}
+
+const key=id=>'godview-feed-v2-'+id;
+export function readCached(provider) {
+  try {
+    const cache=JSON.parse(localStorage.getItem(key(provider.id)));
+    if(Array.isArray(cache?.events)&&Number.isFinite(cache.at)&&Date.now()-cache.at<7*86400000) return cache;
+  } catch {}
+  return null;
+}
+
+export async function fetchProvider(provider) {
+  const signal=AbortSignal.timeout(12000);
+  let response;
+  if(/^https?:$/.test(location.protocol)&&!location.hostname?.endsWith('.github.io')){
+    try {
+      response=await fetch('api/feeds/'+provider.id,{signal,cache:'no-cache'});
+      if(!response.ok||!response.headers.get('content-type')?.includes('json')) response=null;
+    } catch {}
+  }
+  if(!response) response=await fetch(provider.url,{signal});
+  if(!response.ok) throw Error('HTTP '+response.status);
+  const cache={at:Date.now(),events:normalize(provider,provider.format==='rss'&&!response.headers.get('content-type')?.includes('json')?rssArticles(await response.text()):await response.json())};
+  try{localStorage.setItem(key(provider.id),JSON.stringify(cache));}catch{}
+  return cache;
+}
+
+export async function fetchSnapshot(provider){
+  if(!/^https?:$/.test(location.protocol)) return null;
+  try {
+    const response=await fetch('snapshots/'+provider.id+'.json',{signal:AbortSignal.timeout(4500)});
+    if(!response.ok||!response.headers.get('content-type')?.includes('json')) return null;
+    const snapshot=await response.json();
+    if(Number.isFinite(snapshot?.at)&&Array.isArray(snapshot.events)&&Date.now()-snapshot.at<7*86400000) return snapshot;
+  } catch {}
+  return null;
+}

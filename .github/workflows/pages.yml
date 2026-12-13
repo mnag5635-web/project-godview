@@ -1,0 +1,41 @@
+name: Publish Godview
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '7,17,27,37,47,57 * * * *'
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: godview-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate application
+        run: node --test
+      - name: Fetch current source records
+        run: node hosting/snapshot.mjs
+      - name: Add release metadata
+        run: node --input-type=module -e "import {writeFileSync} from 'node:fs'; writeFileSync('dist/version.json',JSON.stringify({commit:process.env.GITHUB_SHA,generatedAt:new Date().toISOString()}))"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - uses: actions/deploy-pages@v4
+        id: deployment
