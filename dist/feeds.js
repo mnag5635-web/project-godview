@@ -10,11 +10,12 @@ export const providers = [
   { id:'nasa', name:'NASA EONET', about:'Open natural events with observations from the past 30 days.', docs:'https://eonet.gsfc.nasa.gov/docs/v3', url:'https://eonet.gsfc.nasa.gov/api/v3/events?status=open&days=30&limit=120' },
   { id:'cisa', name:'CISA KEV', interval:600000, about:'Known Exploited Vulnerabilities catalog additions. The date marks the catalog entry.', docs:'https://github.com/cisagov/kev-data', url:'https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json' },
   { id:'nws', name:'US National Weather Service', about:'Active severe or extreme US weather alerts.', docs:'https://www.weather.gov/documentation/services-web-api', url:'https://api.weather.gov/alerts/active?severity=Extreme%2CSevere' },
-  { id:'gdacs', name:'GDACS', about:'Global Disaster Alert and Coordination System releases for earthquakes, tropical cyclones, floods, volcanoes and wildfires.', docs:'https://www.gdacs.org/', url:'https://www.gdacs.org/gdacsapi/api/events/geteventlist/MAP' },
+  { id:'gdacs', name:'GDACS', format:'rss', about:'Global Disaster Alert and Coordination System releases for earthquakes, tropical cyclones, floods, volcanoes and wildfires.', docs:'https://www.gdacs.org/', url:'https://www.gdacs.org/xml/rss_7d.xml' },
   { id:'gdelt', name:'GDELT news index', about:'Selected English-language world news, past 7 days. Dates mark indexing. Points mark headline mentions.', docs:'https://blog.gdeltproject.org/gdelt-doc-2-0-api-debuts/', url:'https://api.gdeltproject.org/api/v2/doc/doc?' + query },
   { id:'bbc-world', name:'BBC World', format:'rss', about:'BBC world headlines. Map points mark headline mentions.', docs:'https://www.bbc.com/news/world', url:'https://feeds.bbci.co.uk/news/world/rss.xml' },
   { id:'guardian-world', name:'The Guardian World', format:'rss', about:'Global reporting from The Guardian. Points mark headline mentions.', docs:'https://www.theguardian.com/world', url:'https://www.theguardian.com/world/rss' },
   { id:'guardian-business', name:'The Guardian Business', format:'rss', category:'economy', about:'Economy and business headlines. Points mark headline mentions.', docs:'https://www.theguardian.com/business', url:'https://www.theguardian.com/business/rss' },
+  { id:'aljazeera', name:'Al Jazeera English', format:'rss', about:'International headlines, with coverage across the Middle East, Africa and Asia.', docs:'https://www.aljazeera.com/news/', url:'https://www.aljazeera.com/xml/rss/all.xml' },
   { id:'bc-cyber', name:'BleepingComputer', format:'rss', category:'cyber', about:'Cybersecurity and technology headlines with links to original reporting.', docs:'https://www.bleepingcomputer.com/', url:'https://www.bleepingcomputer.com/feed/' }
 ];
 
@@ -91,9 +92,23 @@ function newsEvent(article,provider,time,kind){
     url:article.url,sourceLabel:article.domain||provider.name};
 }
 
+function gdacsAlert(article){
+  const [lat,lon]=String(article.geo||'').trim().split(/\s+/).filter(Boolean).map(Number);
+  const severity=article.alertLevel?.toLowerCase();
+  const category=['TC','FL','DR'].includes(article.eventType)?'weather':'nature';
+  return {id:article.url,title:article.title,time:article.published,place:article.country||'Reported alert area',
+    coords:coordinates([lon,lat]),short:article.country,category,kind:'GDACS disaster alert',
+    description:'The Global Disaster Alert and Coordination System published this alert. Open the original report for event details.',
+    metric:article.alertLevel?article.alertLevel+' alert':null,severity,url:article.url};
+}
+
 export function normalize(provider,raw) {
   const seen=new Set();
-  const items=provider.format==='rss'?array(raw.articles).map(a=>newsEvent(a,provider,a.published,'Published headline')):adapters[provider.id](raw);
+  const items=provider.id==='gdacs'&&Array.isArray(raw.articles)
+    ? raw.articles.map(gdacsAlert)
+    : provider.format==='rss'&&provider.id!=='gdacs'
+      ? array(raw.articles).map(a=>newsEvent(a,provider,a.published,'Published headline'))
+      : adapters[provider.id](raw);
   return items.flatMap(item=>{
     const parsed=typeof item.time==='number'?item.time:item.time?Date.parse(item.time):NaN;
     const title=clean(item.title), url=safeUrl(item.url);

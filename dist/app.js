@@ -50,10 +50,12 @@ function badge(category, label) {
 }
 
 function priority(event) {
-  const base={nature:14,weather:12,geopolitics:15,transport:9,cyber:10,infrastructure:10,economy:5,news:2};
+  const base={nature:10,weather:8,geopolitics:19,transport:12,cyber:15,infrastructure:13,economy:11,news:9};
   const magnitude=Number(/Magnitude ([\d.]+)/.exec(event.metric)?.[1]||0);
   const severity={red:25,orange:12,green:0}[event.severity]||0;
-  return (base[event.category]||0)+severity+Math.max(0,magnitude-4.5)*8
+  const routineWeather=event.provider==='nws'&&event.metric!=='Extreme'?12:0;
+  const regionalDisaster=event.provider==='usgs'&&magnitude<5.5?4:0;
+  return (base[event.category]||0)+severity-routineWeather-regionalDisaster+Math.max(0,magnitude-4.5)*8
     +(event.coords?4:0)+(event.metric?.startsWith('Extreme')?15:0)-Math.max(0,(Date.now()-Date.parse(event.time))/3600000)*.75;
 }
 
@@ -141,7 +143,7 @@ function renderFeed(events) {
     row.setAttribute('aria-current',String(item.id===state.selected));
     row.style.setProperty('--cat',categories[item.category].color);
     row.append(badge(item.category),node('strong',null,item.title),
-      node('small',null,timeLabel(item.time)+' � '+item.place));
+      node('small',null,timeLabel(item.time)+' · '+item.place));
     row.addEventListener('click',()=>choose(item.id,state.mode==='live',true));
     fragment.append(row);
   }
@@ -166,7 +168,7 @@ function buildRelations(item) {
     const other=state.story.events.find(e=>e.id===(incoming?edge.from:edge.to));
     const row=node('button','relation');
     row.type='button';
-    row.append(node('strong',null,other.title),node('small',null,edge.label+' � '+(incoming?'Incoming':'Outgoing')));
+    row.append(node('strong',null,other.title),node('small',null,edge.label+' · '+(incoming?'Incoming':'Outgoing')));
     row.addEventListener('click',()=>choose(other.id));
     block.append(row,node('p','edge-note',edge.note),link(edge.source,'Connection evidence'));
   }
@@ -179,8 +181,12 @@ function renderDetail(item) {
     detailBody.append(node('p','description',state.mode==='archive'?state.story.summary:'Select an event to see its source, timestamp, and location details.'));
     return;
   }
-  detailBody.append(badge(item.category,item.kind),
-    node('h3',null,item.title),node('p','place',item.place+' � '+timeLabel(item.time)),node('p','description',item.description));
+  const card=node('section','event-card');
+  card.style.setProperty('--cat',categories[item.category].color);
+  card.append(badge(item.category),node('h3',null,item.title),
+    node('p','place',item.place+' \u00b7 '+timeLabel(item.time)),node('p','description',item.description));
+  if(item.kind) card.append(node('p','event-kind',item.kind));
+  detailBody.append(card);
   if(item.metric){
     const metric=node('p','stat',item.metric);
     metric.style.setProperty('--cat',categories[item.category].color);
@@ -205,7 +211,7 @@ function renderTimeline() {
   controls.slider.value=state.step;
   controls.slider.max=events.length-1;
   const date=timeLabel(events[state.step].time);
-  controls.slider.setAttribute('aria-valuetext',date+' � '+events[state.step].title);
+  controls.slider.setAttribute('aria-valuetext',date+' · '+events[state.step].title);
   $('timelineTime').textContent=date;
   $('timelineStart').textContent=timeLabel(events[0].time);
   $('timelineEnd').textContent=timeLabel(events.at(-1).time);
@@ -339,7 +345,7 @@ function showSources(open=true) {
   const rows=providers.map(provider=>{
     const row=node('div','source-row'), left=node('div'), status=state.status.get(provider.id);
     left.append(link({label:provider.name,url:provider.docs}),node('p',null,provider.about));
-    if(status?.at) left.append(node('small',null,'Last successful refresh � '+timeLabel(new Date(status.at).toISOString())));
+    if(status?.at) left.append(node('small',null,'Last successful refresh · '+timeLabel(new Date(status.at).toISOString())));
     const stateLabel={online:'Direct',snapshot:'Publisher snapshot',cached:'Cached',unavailable:'Unavailable'}[status?.state]||(state.refreshing?'Checking':'Unchecked');
     row.append(left,node('span','source-state',stateLabel));
     return row;
