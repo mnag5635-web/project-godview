@@ -32,8 +32,8 @@ jobs:
         run: node --test
       - name: Fetch current source records
         run: node hosting/snapshot.mjs
-      - name: Add release metadata
-        run: node --input-type=module -e "import {writeFileSync} from 'node:fs'; writeFileSync('dist/version.json',JSON.stringify({commit:process.env.GITHUB_SHA,generatedAt:new Date().toISOString()}))"
+      - name: Version browser assets
+        run: node hosting/pages-assets.mjs
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
