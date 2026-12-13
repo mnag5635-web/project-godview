@@ -13,7 +13,7 @@
 <header class="topbar">
   <a class="brand" href="./" aria-label="Project Godview home"><span class="logo"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><circle cx="16" cy="16" r="10"/><ellipse cx="16" cy="16" rx="5" ry="10" transform="rotate(35 16 16)"/><path d="M2 16h28M16 2v5m0 18v5"/></svg></span><span>PROJECT <strong>GODVIEW</strong><small>WORLD INTELLIGENCE</small></span></a>
   <nav aria-label="Event mode" class="modes"><button id="archiveMode" aria-pressed="true">Case studies</button><button id="liveMode" aria-pressed="false"><span class="live-dot"></span> Live feeds</button></nav>
-  <div class="header-right"><time id="clock" class="mono"></time><button type="button" id="sourcesButton" class="plain">Sources <span aria-hidden="true">?</span></button></div>
+  <div class="header-right"><time id="clock" class="mono"></time><button type="button" id="sourcesButton" class="plain">Sources <span aria-hidden="true">↗</span></button></div>
 </header>
 <main>
   <section class="intro">
@@ -22,7 +22,7 @@
   </section>
   <section class="workspace" aria-label="World event workspace">
     <aside class="panel feed" aria-labelledby="feedTitle">
-      <div class="sidehead"><p class="eyebrow" id="feedKicker">CASE HISTORY</p><h2 id="feedTitle">Signal feed</h2><label class="search"><span aria-hidden="true">?</span><input id="search" type="search" placeholder="Find an event" aria-label="Find an event"></label><div class="filters" id="filters" aria-label="Event categories"></div></div>
+      <div class="sidehead"><p class="eyebrow" id="feedKicker">CASE HISTORY</p><h2 id="feedTitle">Signal feed</h2><label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Find an event" aria-label="Find an event"></label><div class="filters" id="filters" aria-label="Event categories"></div></div>
       <div id="caseShelf" class="case-shelf"><label for="caseSelect" class="sr">Choose case study</label><select id="caseSelect"></select></div>
       <div class="feed-meta"><span id="eventCount">0 EVENTS</span><button id="refresh" hidden>Refresh</button></div>
       <div id="viewOptions" class="view-options" hidden><label for="liveSort">Sort</label><select id="liveSort"><option value="priority">Major events</option><option value="recent">Most recent</option><option value="mapped">Mapped first</option></select></div>
@@ -33,14 +33,14 @@
       <div id="mapSurface" class="map-surface">
         <canvas id="globe" aria-label="Interactive globe. Use arrow keys to rotate and plus or minus to zoom. Events are also available in the signal feed." tabindex="0"></canvas>
         <div id="mapLabels" class="map-labels"></div>
-        <div class="map-controls" aria-label="Globe controls"><button id="zoomIn" title="Zoom in" aria-label="Zoom in">+</button><button id="zoomOut" title="Zoom out" aria-label="Zoom out">-</button><button id="resetGlobe" title="Reset globe view" aria-label="Reset globe view">?</button></div>
+        <div class="map-controls" aria-label="Globe controls"><button id="zoomIn" title="Zoom in" aria-label="Zoom in">+</button><button id="zoomOut" title="Zoom out" aria-label="Zoom out">−</button><button id="resetGlobe" title="Reset globe view" aria-label="Reset globe view">⌖</button></div>
         <div id="mapCoords" class="map-coords mono"></div>
         <div id="mapHint" class="map-hint">Drag to rotate � Scroll to zoom</div>
       </div>
       <div class="map-legend" id="mapLegend" aria-label="Map categories"></div>
       <div id="timeline" class="timeline">
         <div class="timeline-head"><span id="timelineLabel" class="eyebrow">EVENT REPLAY</span><output id="timelineTime" class="mono"></output></div>
-        <div class="timeline-controls"><button id="play" type="button" aria-label="Play replay" title="Play replay">?</button><input id="timelineRange" type="range" min="0" max="3" value="0" aria-label="Timeline event index"></div>
+        <div class="timeline-controls"><button id="play" type="button" aria-label="Play replay" title="Play replay">▶</button><input id="timelineRange" type="range" min="0" max="3" value="0" aria-label="Timeline event index"></div>
         <div class="timeline-bounds"><span id="timelineStart"></span><span id="timelineEnd"></span></div>
       </div>
       <div id="liveWindow" class="timeline" hidden><label for="liveRange" class="eyebrow">EVENT WINDOW</label><select id="liveRange"><option value="7">Past 7 days</option><option value="1">Past 24 hours</option><option value="30">Past 30 days</option></select><p class="hint" id="liveFreshness">Sources publish on different schedules.</p></div>

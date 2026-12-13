@@ -209,7 +209,7 @@ function renderTimeline() {
   $('timelineTime').textContent=date;
   $('timelineStart').textContent=timeLabel(events[0].time);
   $('timelineEnd').textContent=timeLabel(events.at(-1).time);
-  controls.play.textContent=state.timer?'?':'?';
+  controls.play.textContent=state.timer?'Ⅱ':'▶';
   const label=state.timer?'Pause replay':'Play replay';
   controls.play.setAttribute('aria-label',label);
   controls.play.title=label;
@@ -222,7 +222,9 @@ function renderStatus() {
   const cached=[...state.status.values()].filter(s=>s.state==='cached').length;
   const snapshot=[...state.status.values()].filter(s=>s.state==='snapshot').length;
   $('modeMeta').textContent=isArchive?'Documented events and their aftermath':
-    online+' of '+providers.length+' feeds reachable'+(cached?' � '+cached+' cached':'');
+    (online+snapshot)+' of '+providers.length+' sources available'+(cached?' · '+cached+' cached':'');
+  const latest=Math.max(0,...[...state.status.values()].map(s=>s.at||0));
+  if(latest) $('liveFreshness').textContent='Source data last retrieved '+timeLabel(new Date(latest).toISOString())+'.';
   $('refresh').disabled=state.refreshing;
   $('refresh').textContent=state.refreshing?'Checking.':'Refresh';
 }
