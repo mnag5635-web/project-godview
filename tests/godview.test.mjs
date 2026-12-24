@@ -29,10 +29,10 @@ test('case edges have valid event endpoints and a source',()=>{
 });
 
 test('world geometry is valid and available offline',async()=>{
-  const data=JSON.parse(await readFile(new URL('../dist/assets/land.json',import.meta.url),'utf8'));
-  assert.ok(data.rings.length>30);
-  assert.ok(data.grid.length>4000);
-  assert.ok(data.rings.flat().concat(data.grid).every(coordinates));
+  const data=JSON.parse(await readFile(new URL('../dist/assets/countries.json',import.meta.url),'utf8'));
+  assert.ok(data.length>150);
+  assert.ok(data.every(country=>country.name&&country.rings.length));
+  assert.ok(data.flatMap(country=>country.rings.flat()).every(coordinates));
 });
 
 test('USGS events retain source and epicenter but other event types are excluded',()=>{

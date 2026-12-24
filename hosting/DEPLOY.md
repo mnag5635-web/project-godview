@@ -12,4 +12,9 @@ Godview can serve its public interface and a same-origin live-feed proxy from a 
 
 Open a branch and edit the same source files. Run `node --test` and `node bundle.mjs`, then push the branch. The GitHub workflow checks the branch. Enable non-production builds in Workers Builds for previews. Merging to `main` triggers the configured production deployment and keeps the same public URL. Verify the Worker deployment and feed status after the rollout. If needed, use Cloudflare's deployment history to roll back.
 
-No API keys are needed for these five feeds. Tokens used to authenticate GitHub and Cloudflare belong in the host account, outside source control. The live endpoints use fixed upstreams and report a provider failure independently. The globe and case studies are served as static files even when an upstream feed is unavailable.
+No API keys are needed for these feeds. Tokens used to authenticate GitHub and Cloudflare belong in the host account, outside source control. The live endpoints use fixed upstreams and report a provider failure independently. The globe and case studies are served as static files even when an upstream feed is unavailable.
+
+
+## Live aircraft on the GitHub Pages site
+
+The Worker also answers `/api/aircraft/{area}`, a relay for adsb.lol with a one-minute cache. After deploying it, set `relay` in `dist/config.js` to the Worker address and publish. The Pages site then reads aircraft and feeds through it. adsb.lol limits heavy use, so the globe asks for the area in view first.

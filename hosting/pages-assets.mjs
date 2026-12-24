@@ -5,7 +5,7 @@ if (!/^[0-9a-f]{40}$/.test(commit || '')) throw Error('Expected the full GitHub 
 
 const output = new URL('../dist/', import.meta.url);
 const release = new URL('release/' + commit + '/', output);
-const assets = ['app.js','cases.js','feeds.js','globe.js','news.js','styles.css','assets'];
+const assets = ['app.js','cases.js','config.js','feeds.js','news.js','photos.js','planet.js','traffic.js','styles.css','vendor','assets'];
 await mkdir(release,{recursive:true});
 await Promise.all(assets.map(asset=>cp(new URL(asset,output),new URL(asset,release),{recursive:true})));
 
