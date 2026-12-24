@@ -121,8 +121,8 @@ void main(){
   graded=mix(graded,vec3(0.018,0.085,0.17)+base*0.42,water*0.75);
   graded=mix(graded,today*vec3(0.88,0.95,1.05),covered*uTodayMix);
   vec3 lit=graded*(0.34+0.86*max(light,0.0)*uNight+0.62*(1.0-uNight));
-  float spec=pow(max(dot(reflect(-uSun,n),toEye),0.0),42.0)*water*step(0.0,light)*uNight;
-  lit+=vec3(1.0,0.82,0.55)*spec*0.42*(1.0-uTodayMix*0.7);
+  float spec=pow(max(dot(reflect(-uSun,n),toEye),0.0),190.0)*water*step(0.0,light)*uNight;
+  lit+=vec3(1.0,0.82,0.55)*spec*0.5*(1.0-uTodayMix*0.7);
   float lamps=max(0.0,texture2D(uLights,vUv).r-0.10-water*0.12)*1.2;
   vec3 night=mix(vec3(0.045,0.066,0.135)+base*vec3(0.10,0.13,0.20),vec3(0.014,0.030,0.082),water)+vec3(1.0,0.74,0.38)*pow(lamps,1.1)*1.9;
   // Elevation contours surface where the sun has gone down.
