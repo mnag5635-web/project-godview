@@ -787,14 +787,14 @@ async function refreshAircraft(){
   }catch{}
   if(!sky.size){layers.aircraft.failed='No aircraft feed is connected. Free aircraft data cannot be read straight from a browser, so this layer needs the Godview relay.';later();}
 }
-let hubBusy=false;
+let hubBusy=false,hubMisses=0;
 async function pollHub(){
-  if(!relayHub||hubBusy||document.hidden||!layers.aircraft.on) return;
+  if(!relayHub||hubMisses>4||hubBusy||document.hidden||!layers.aircraft.on) return;
   const v=planet?.view||{lon:0,lat:30}, now=Date.now();
   const next=airHubs.map(([lat,lon],i)=>[distanceKm([v.lon,v.lat],[lon,lat])/3000-(now-(hubAt.get(i)||now-600000))/120000,i]).filter(([,i])=>now-(hubAt.get(i)||0)>90000).sort((a,b)=>a[0]-b[0])[0];
   if(!next) return;
   hubBusy=true;hubAt.set(next[1],now);
-  try{landPlanes(await relayHub(next[1]));settlePlanes();}catch{}finally{hubBusy=false;}
+  try{landPlanes(await relayHub(next[1]));hubMisses=0;settlePlanes();}catch{hubMisses++;}finally{hubBusy=false;}
 }
 
 async function refreshSatellites(){
