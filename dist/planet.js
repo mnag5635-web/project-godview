@@ -185,9 +185,9 @@ void main(){
   function setAurora(grid){
     if(!grid){auroraMaterial.uniforms.uOn.value=0;dirty=true;return;}
     const data=new Uint8Array(360*181);
-    for(const [lon,lat,value] of grid) data[(lat+90)*360+(lon+180)%360]=Math.min(255,value*3.4);
+    for(const [lon,lat,value] of grid) data[(lat+90)*360+(lon+180)%360]=Math.min(255,value*2.2);
     const texture=new DataTexture(data,360,181,RedFormat);texture.magFilter=texture.minFilter=LinearFilter;texture.wrapS=RepeatWrapping;texture.needsUpdate=true;
-    auroraMaterial.uniforms.uMap.value=texture;auroraMaterial.uniforms.uOn.value=.95;dirty=true;
+    auroraMaterial.uniforms.uMap.value=texture;auroraMaterial.uniforms.uOn.value=.62;dirty=true;
   }
   function setToday(url){
     return new Promise((resolve,reject)=>{

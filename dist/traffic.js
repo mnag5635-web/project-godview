@@ -32,7 +32,7 @@ export function shipFrom(properties,coords,now=Date.now()){
   const cog=Number.isFinite(Number(p.cog))&&p.cog<360?Number(p.cog):course;
   return {id:'ship:'+p.mmsi,layer:'ships',mmsi:p.mmsi,name:String(p.name||'').trim()||'Vessel '+p.mmsi,named:Boolean(p.name),
     kind:shipKind(p.type),flag:/^[A-Z]{2}$/.test(p.flag||'')?p.flag:null,speed,course,heading:course,velocity:speed*.000514444,track:cog,
-    status:navStatus[p.nav_status]||null,length:Number(p.length)||null,beam:Number(p.beam)||null,
+    status:navStatus[p.nav_status]||null,length:p.length>0&&p.length<=460?Number(p.length):null,beam:p.beam>0&&p.beam<=75?Number(p.beam):null,
     lon:coords[0],lat:coords[1],alt:0,at:now-(Number(p.age_s)||0)*1000};
 }
 

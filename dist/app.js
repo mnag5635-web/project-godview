@@ -546,7 +546,7 @@ function drawDrawer(reset){
   }else if(state.panel==='now'){
     const list=eventLayers.flatMap(id=>layers[id].on?layers[id].shown:[]).sort((a,b)=>state.sort==='priority'?priority(b)-priority(a):b.time.localeCompare(a.time));
     const moving=['aircraft','ships','satellites'].reduce((n,id)=>n+(layers[id].on&&!(id==='aircraft'&&stalePlanes())?layers[id].shown.length:0),0);
-    head=drawerHead('Right now',`${number.format(moving)} moving craft and ${number.format(list.length)} reports on the globe`,null);
+    head=drawerHead('Right now',`${number.format(moving)} craft and ${number.format(list.length)} reports on the globe`,null);
     listing(body,list,false,true,state.refreshing?'Checking the sources.':'Nothing matches. Clear a filter or widen the time window.');
   }else if(state.panel==='stories'){
     head=drawerHead('Stories','How one event set off others, step by step, with evidence',null);
