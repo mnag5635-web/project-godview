@@ -17,3 +17,6 @@ jobs:
           node-version: '22'
       - run: node --test
       - run: node bundle.mjs
+      - name: Try the live collector once
+        continue-on-error: true
+        run: node hosting/snapshot.mjs /tmp/snap 2>&1 | sed 's/^/::notice::/'
