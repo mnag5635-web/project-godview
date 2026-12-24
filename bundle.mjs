@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 // Builds one HTML file with every module, picture and font inside it.
 const read=(path,type='utf8')=>readFile(new URL('./dist/'+path,import.meta.url),type);
 const dataUri=async(path,mime)=>`data:${mime};base64,`+(await read(path,null)).toString('base64');
-const order=['config.js','vendor/three.js','vendor/satellite.js','vendor/mvt.js','cases.js','news.js','feeds.js','planet.js','traffic.js','photos.js','app.js'];
+const order=['config.js','vendor/three.js','vendor/satellite.js','vendor/mvt.js','cases.js','news.js','feeds.js','planet.js','traffic.js','photos.js','fleet.js','app.js'];
 const modules=Object.fromEntries(await Promise.all(order.map(async path=>[path,await read(path)])));
 for(const [path,code] of Object.entries(modules)) for(const [,from] of code.matchAll(/^(?:import|\}) .*?from '\.\/([^']+)'/gm)) if(!order.includes(from)||order.indexOf(from)>=order.indexOf(path)) throw Error(path+' needs '+from+' earlier in the bundle order');
 const assets={countries:JSON.parse(await read('assets/countries.json'))};

@@ -33,6 +33,7 @@ export function shipFrom(properties,coords,now=Date.now()){
   return {id:'ship:'+p.mmsi,layer:'ships',mmsi:p.mmsi,name:String(p.name||'').trim()||'Vessel '+p.mmsi,named:Boolean(p.name),
     kind:shipKind(p.type),flag:/^[A-Z]{2}$/.test(p.flag||'')?p.flag:null,speed,course,heading:course,velocity:speed*.000514444,track:cog,
     status:navStatus[p.nav_status]||null,length:p.length>0&&p.length<=460?Number(p.length):null,beam:p.beam>0&&p.beam<=75?Number(p.beam):null,
+    imo:Number(p.imo)>1000000?Number(p.imo):null,destination:String(p.destination||'').replace(/[@]+/g,'').trim()||null,eta:p.eta||null,draught:Number(p.draught)||null,
     lon:coords[0],lat:coords[1],alt:0,at:now-(Number(p.age_s)||0)*1000};
 }
 
@@ -100,7 +101,10 @@ export function planeKind(a){
   return 'other';
 }
 
-// 250 nautical-mile circles over the world's busy airspace. Oceans have few receivers.
+// adsb.lol answers one aircraft type for the whole world at a time, so a few dozen requests cover almost every flight.
+export const airTypes='B738 A320 A321 A21N B38M A20N A319 B77W E75L A333 B789 A359 B737 B739 B788 A332 E190 CRJ9 B39M B763 E195 BCS3 AT76 B77L CRJ7 B772 A339 C172 A388 A35K E170 E75S E290 E295 BCS1 DH8D CRJ2 E145 B744 B748 B752 B78X MD11 AT75 AT45 C208 PC12 BE20 B350 SR22 C56X CL35 CL60 GLF4 GLF5 GLF6 GLEX GL7T E55P C68A C25B F2TH FA7X F900 LJ45 H25B P28A C182 SR20 DA40 DA42 B734 B733 B762 B764 A306 A310 A343 A346 SU95 C919 E135 SF34 SW4 B190 JS41 EC35 EC45 A139 AS50 B407 B06 R44 H60 S76 S92 C17 C130 C30J K35R A400 P8 A124 A3ST A337 BLCF E3TF U2 Q4 B52 A19N PC24 TBM9 PC21'.split(' ');
+
+// 250 nautical-mile circles that catch whatever the type list misses.
 export const airHubs=[
   [51,-1],[49,6],[53,12],[47,14],[44,4],[40,-4],[42,13],[56,-4],[59,12],[64,20],[60,26],[52,22],[46,25],[39,23],[39,33],[54,31],[55,39],[37,-8],[64,-19],[33,-7],[35,8],
   [41,-74],[43,-79],[38,-80],[33,-84],[28,-81],[36,-89],[42,-88],[45,-94],[39,-96],[31,-92],[31,-98],[34,-106],[40,-106],[46,-107],[34,-113],[35,-119],[41,-118],[46,-120],[51,-114],[50,-100],[47,-68],[61,-150],[21,-157],
@@ -113,12 +117,25 @@ export const airHubs=[
   [-33,150],[-37,145],[-27,152],[-19,146],[-35,138],[-32,116],[-13,131],[-37,175],[-43,172],[-18,178],[13,145],[-9,147]
 ];
 
+export const airQueries=['mil',...airTypes.map(type=>'type/'+type),...airHubs.map(([lat,lon])=>`point/${lat}/${lon}/250`)];
+
+export const airlines={AAL:'American Airlines',DAL:'Delta Air Lines',UAL:'United Airlines',SWA:'Southwest Airlines',JBU:'JetBlue',ASA:'Alaska Airlines',NKS:'Spirit Airlines',FFT:'Frontier Airlines',HAL:'Hawaiian Airlines',AAY:'Allegiant Air',SKW:'SkyWest Airlines',RPA:'Republic Airways',ENY:'Envoy Air',EDV:'Endeavor Air',JIA:'PSA Airlines',PDT:'Piedmont Airlines',ACA:'Air Canada',WJA:'WestJet',JZA:'Jazz Aviation',ROU:'Air Canada Rouge',AMX:'Aeroméxico',VOI:'Volaris',VIV:'Viva',
+  BAW:'British Airways',EZY:'easyJet',EJU:'easyJet Europe',RYR:'Ryanair',WZZ:'Wizz Air',DLH:'Lufthansa',EWG:'Eurowings',AFR:'Air France',KLM:'KLM',IBE:'Iberia',VLG:'Vueling',TAP:'TAP Air Portugal',SAS:'SAS',FIN:'Finnair',NOZ:'Norwegian',SWR:'Swiss',AUA:'Austrian Airlines',BEL:'Brussels Airlines',LOT:'LOT Polish Airlines',AEE:'Aegean Airlines',THY:'Turkish Airlines',PGT:'Pegasus Airlines',AFL:'Aeroflot',ITY:'ITA Airways',EIN:'Aer Lingus',ICE:'Icelandair',VIR:'Virgin Atlantic',TOM:'TUI Airways',EXS:'Jet2',CFG:'Condor',TRA:'Transavia',
+  UAE:'Emirates',QTR:'Qatar Airways',ETD:'Etihad Airways',FDB:'flydubai',ABY:'Air Arabia',SVA:'Saudia',KNE:'flynas',KAC:'Kuwait Airways',GFA:'Gulf Air',OMA:'Oman Air',RJA:'Royal Jordanian',ELY:'El Al',MEA:'Middle East Airlines',MSR:'EgyptAir',ETH:'Ethiopian Airlines',KQA:'Kenya Airways',RAM:'Royal Air Maroc',SAA:'South African Airways',
+  AIC:'Air India',IGO:'IndiGo',AXB:'Air India Express',SEJ:'SpiceJet',AKJ:'Akasa Air',ALK:'SriLankan Airlines',PIA:'Pakistan International Airlines',BBC:'Biman Bangladesh',SIA:'Singapore Airlines',TGW:'Scoot',MAS:'Malaysia Airlines',AXM:'AirAsia',THA:'Thai Airways',HVN:'Vietnam Airlines',VJC:'VietJet Air',GIA:'Garuda Indonesia',LNI:'Lion Air',PAL:'Philippine Airlines',CEB:'Cebu Pacific',CPA:'Cathay Pacific',CCA:'Air China',CES:'China Eastern',CSN:'China Southern',CHH:'Hainan Airlines',CSC:'Sichuan Airlines',CXA:'Xiamen Airlines',CSZ:'Shenzhen Airlines',CQH:'Spring Airlines',CAL:'China Airlines',EVA:'EVA Air',JAL:'Japan Airlines',ANA:'All Nippon Airways',KAL:'Korean Air',AAR:'Asiana Airlines',JJA:'Jeju Air',
+  QFA:'Qantas',JST:'Jetstar',VOZ:'Virgin Australia',ANZ:'Air New Zealand',TAM:'LATAM Brasil',LAN:'LATAM',GLO:'GOL',AZU:'Azul',AVA:'Avianca',CMP:'Copa Airlines',ARG:'Aerolíneas Argentinas',
+  FDX:'FedEx',UPS:'UPS',GTI:'Atlas Air',CLX:'Cargolux',GEC:'Lufthansa Cargo',BOX:'AeroLogic',CKS:'Kalitta Air',ABX:'ABX Air',DHK:'DHL Air',BCS:'DHL',PAC:'Polar Air Cargo',NCA:'Nippon Cargo',EJA:'NetJets',NJE:'NetJets Europe',LXJ:'Flexjet',
+  RCH:'US Air Mobility Command',CNV:'US Navy transport',RRR:'Royal Air Force',CFC:'Canadian Forces',GAF:'German Air Force',FAF:'French Air Force',CTM:'French Air Force',IAM:'Italian Air Force',NAF:'Royal Netherlands Air Force',ASY:'Royal Australian Air Force',NATO:'NATO',IFC:'Indian Air Force',PLF:'Polish Air Force'};
+export const operatorOf=plane=>{const code=/^([A-Z]{3,4})\d/.exec(plane.call||'')?.[1];return airlines[code]||(code?.length===3?airlines[code.slice(0,3)]:null)||null;};
+const famous=[[/^A388$/,'Airbus A380 superjumbo'],[/^B74/,'Boeing 747'],[/^A124$/,'Antonov An-124'],[/^(?:A3ST|A337)$/,'Airbus Beluga'],[/^BLCF$/,'Boeing Dreamlifter'],[/^(?:E4|E4B|VC25)$/,'US presidential and command jets'],[/^U2$/,'U-2 spy plane'],[/^(?:B52|B1|B2)$/,'Heavy bombers'],[/^Q[49]$/,'Large military drones'],[/^(?:E3|E7|P8|R135|E6|E2)/,'Surveillance and command'],[/^(?:K35|K46|MRTT|KC)/,'Aerial tankers'],[/^(?:C17|C5M?|A400)$/,'Heavy military transport'],[/^(?:F\d|EUFI|RFAL|GR4|A10|HAWK)/,'Fighters and fast jets']];
+export const famousKind=plane=>/^AF[12]$|^SAM\d|^VENUS|^EXEC1F/.test(plane.call||'')?'US presidential and command jets':/^(?:ADFDF8|ADFDF9)$/i.test(plane.hex)?'US presidential and command jets':famous.find(([rule])=>rule.test(plane.type||''))?.[1]||null;
+
 const short=(v,n=3)=>Number.isFinite(Number(v))?Number(Number(v).toFixed(n)):null;
 // Compact rows keep a worldwide snapshot small enough to serve as a static file.
-export function compactAircraft(raw,now=Date.now()){
+export function compactAircraft(raw,military=false,now=Date.now()){
   const base=Number(raw.now)>1e12?Number(raw.now):Number(raw.now)>1e9?raw.now*1000:now;
   return (raw.ac||raw.aircraft||[]).filter(a=>a.hex&&Number.isFinite(a.lat)&&Number.isFinite(a.lon)&&a.alt_baro!=='ground')
-    .map(a=>[a.hex.replace('~',''),String(a.flight||'').trim(),a.r||'',a.t||'',planeKind(a),short(a.lat),short(a.lon),
+    .map(a=>[a.hex.replace('~',''),String(a.flight||'').trim(),a.r||'',a.t||'',military?'military':planeKind(a),short(a.lat),short(a.lon),
       short(a.alt_baro??a.alt_geom,0)??0,short(a.gs,0)??0,short(a.track??a.true_heading??0,0)??0,a.squawk||'',Math.round((base-(Number(a.seen_pos)||0)*1000)/1000)]);
 }
 export function planeFrom(row){
@@ -137,7 +154,9 @@ export async function loadAircraftSnapshot(){
   return data;
 }
 const hasRelay=()=>Boolean(relay)||(/^https?:$/.test(location.protocol)&&!location.hostname.endsWith('.github.io'));
-export const aircraftRelay=()=>hasRelay()?async hub=>(await json((relay?relay.replace(/\/$/,'')+'/':'')+'api/aircraft/'+hub)).rows:null;
+const relayPath=path=>(relay?relay.replace(/\/$/,'')+'/':'')+'api/aircraft'+path;
+// A running sweeper answers with the whole sky. The stateless Worker answers one query at a time.
+export const aircraftRelay=()=>hasRelay()?{all:()=>json(relayPath('')),one:async index=>(await json(relayPath('/'+index))).rows}:null;
 export async function flightRoute(call){
   if(!/^[A-Z0-9]{3,9}$/i.test(call||'')) return null;
   const data=await json('https://api.adsbdb.com/v0/callsign/'+encodeURIComponent(call),8000);

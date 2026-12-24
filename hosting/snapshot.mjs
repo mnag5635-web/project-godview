@@ -2,8 +2,8 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { normalize, providers } from '../dist/feeds.js';
 import { rssArticles } from '../dist/news.js';
-import { airHubs } from '../dist/traffic.js';
-import { fetchHub, aircraftAgent } from './aircraft.mjs';
+import { airQueries } from '../dist/traffic.js';
+import { createSky, aircraftAgent } from './aircraft.mjs';
 
 const output=resolve(process.argv[2]||'dist/snapshots');
 await mkdir(output,{recursive:true});
@@ -26,19 +26,17 @@ await writeFile(resolve(output,'index.json'),JSON.stringify({generatedAt:new Dat
 if(!healthy.length) console.warn('No providers available during this snapshot run. The app can still check direct feeds.');
 
 
-// Aircraft: sweep the busy airspace one circle at a time, and stop as soon as the feed asks us to.
+// Aircraft: ask for the busiest types worldwide first, at the feed's pace, for up to four minutes.
 async function collectAircraft(){
-  const rows=new Map(),finish=Date.now()+240000;let misses=0,answered=0;
-  for(let turn=0;turn<airHubs.length&&misses<5&&Date.now()<finish;turn++){
-    // Step around the world, so a sweep that is cut short still covers every continent.
-    const index=turn*41%airHubs.length;
-    try{for(const row of await fetchHub(index)){const held=rows.get(row[0]);if(!held||held[11]<row[11]) rows.set(row[0],row);}answered++;misses=0;}
-    catch(error){misses++;if(error.status===429) await new Promise(done=>setTimeout(done,12000));}
-    await new Promise(done=>setTimeout(done,1100));
+  const finish=Date.now()+240000, sky=createSky();let answered=0,misses=0;
+  while(Date.now()<finish&&misses<6&&answered<airQueries.length){
+    if(await sky.step()){answered++;misses=0;}else misses++;
+    await new Promise(done=>setTimeout(done,answered<8?900:4000));
   }
-  if(!rows.size) throw Error('no aircraft positions');
-  await writeFile(resolve(output,'aircraft.json'),JSON.stringify({at:Date.now(),rows:[...rows.values()]}));
-  console.log('aircraft: '+rows.size+' positions from '+answered+' of '+airHubs.length+' areas');
+  const rows=sky.rows();
+  if(!rows.length) throw Error('no aircraft positions');
+  await writeFile(resolve(output,'aircraft.json'),JSON.stringify({at:Date.now(),rows}));
+  console.log('aircraft: '+rows.length+' positions from '+answered+' worldwide queries');
 }
 // Orbits: a fallback for visitors whose browser cannot reach CelesTrak.
 async function collectOrbits(){

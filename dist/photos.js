@@ -23,6 +23,7 @@ const satFallback={navigation:'GPS satellite blocks',weather:'Weather satellite'
 
 export function photoPage(item){
   if(item.layer==='aircraft') return planePages[item.type]||planeFallback[item.kind]||'Aircraft';
+  if(item.layer==='cruises') return 'Cruise ship';
   if(item.layer==='ships') return shipPages[item.kind]||'Ship';
   return satPages.find(([rule])=>rule.test(item.name))?.[1]||satFallback[item.kind]||'Satellite';
 }
@@ -33,6 +34,16 @@ async function wiki(title){
     .catch(()=>{seen.delete(title);return null;}));
   return seen.get(title);
 }
+// A ship's IMO number never changes, so the page that carries it is about this very ship.
+async function shipPage(item){
+  if(!item.imo) return null;
+  const query=new URLSearchParams({action:'query',format:'json',origin:'*',generator:'search',gsrlimit:'6',gsrsearch:'insource:"'+item.imo+'"',prop:'pageimages|extracts|info',inprop:'url',exintro:'1',explaintext:'1',exlimit:'max',pithumbsize:'800'});
+  try{
+    const data=await (await fetch('https://en.wikipedia.org/w/api.php?'+query,{signal:AbortSignal.timeout(8000)})).json();
+    const page=Object.values(data.query?.pages||{}).sort((a,b)=>a.index-b.index).find(p=>p.title.toLowerCase().includes(item.name.toLowerCase()));
+    return page?.thumbnail?{src:page.thumbnail.source,title:page.title,about:page.extract,url:page.fullurl}:null;
+  }catch{return null;}
+}
 export async function photoFor(item){
   const page=wiki(photoPage(item));
   if(item.layer==='aircraft'){
@@ -42,6 +53,6 @@ export async function photoFor(item){
       if(photo) return {src:(photo.thumbnail_large||photo.thumbnail).src,exact:true,credit:'© '+photo.photographer+', Planespotters.net',url:photo.link,about:(await page)?.about,aboutUrl:(await page)?.url,aboutTitle:(await page)?.title};
     }catch{}
   }
-  const found=await page;
-  return found&&{src:found.src,exact:false,credit:found.title+', Wikipedia',url:found.url,about:found.about,aboutUrl:found.url,aboutTitle:found.title};
+  const own=item.layer==='cruises'?await shipPage(item):null, found=own||await page, exact=Boolean(own);
+  return found&&{src:found.src,exact,credit:found.title+', Wikipedia',url:found.url,about:found.about,aboutUrl:found.url,aboutTitle:found.title};
 }

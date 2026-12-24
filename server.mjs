@@ -4,13 +4,13 @@ import { readFile } from 'node:fs/promises';
 import { resolve, sep, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { providers } from './dist/feeds.js';
-import { fetchHub, hubIndex } from './hosting/aircraft.mjs';
+import { createSky } from './hosting/aircraft.mjs';
 
 const root=fileURLToPath(new URL('./dist',import.meta.url));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.csv':'text/csv; charset=utf-8','.webp':'image/webp','.woff2':'font/woff2'};
 const sources=new Map(providers.map(source=>[source.id,source]));
 const caches=new Map();
-const hubs=new Map();
+const sky=createSky();
 const pending=new Map();
 
 async function requestFeed(source){
@@ -30,6 +30,8 @@ async function requestFeed(source){
 
 const server=createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');
+  // Set when this server feeds a page hosted elsewhere. Everything it serves is public.
+  if(process.env.GODVIEW_SHARED) res.setHeader('Access-Control-Allow-Origin','*');
   if(!['GET','HEAD'].includes(req.method)){res.writeHead(405,{Allow:'GET, HEAD'}).end();return;}
   const send=(status,type,body)=>res.writeHead(status,{'Content-Type':type}).end(req.method==='HEAD'?null:body);
   let path;
@@ -42,13 +44,8 @@ const server=createServer(async(req,res)=>{
     catch{send(502,'application/json','{"error":"Upstream feed unavailable"}');}
     return;
   }
-  if(path.startsWith('/api/aircraft/')){
-    const index=hubIndex(path), held=hubs.get(index);
-    if(index==null){send(404,'application/json','{"error":"Unknown area"}');return;}
-    try{
-      if(!held||Date.now()-held.at>60000) hubs.set(index,{at:Date.now(),body:JSON.stringify({rows:await fetchHub(index)})});
-      send(200,mime['.json'],hubs.get(index).body);
-    }catch{send(502,'application/json','{"error":"Aircraft feed unavailable"}');}
+  if(path==='/api/aircraft'){
+    send(200,mime['.json'],JSON.stringify({at:sky.at,rows:sky.rows()}));
     return;
   }
   const file=resolve(root,'.'+(path==='/'?'/index.html':path));
@@ -58,4 +55,5 @@ const server=createServer(async(req,res)=>{
 });
 
 const port=Number(process.env.PORT||4173);
-server.listen(port,'127.0.0.1',()=>console.log('Godview http://127.0.0.1:'+server.address().port));
+server.listen(port,process.env.HOST||'127.0.0.1',()=>console.log('Godview http://127.0.0.1:'+server.address().port));
+if(!process.env.GODVIEW_NO_SKY) sky.start();

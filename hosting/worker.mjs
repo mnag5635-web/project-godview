@@ -1,6 +1,6 @@
 import { rssArticles } from '../dist/news.js';
 import { providers } from '../dist/feeds.js';
-import { fetchHub, hubIndex } from './aircraft.mjs';
+import { fetchQuery, queryIndex } from './aircraft.mjs';
 
 const prefix='/api/feeds/';
 const feeds=new Map(providers.map(provider=>[provider.id,provider]));
@@ -23,8 +23,8 @@ async function aircraft(url,index,ctx){
   const hit=await cache?.match(key).catch(()=>undefined);
   if(hit) return hit;
   let rows;
-  try{rows=await fetchHub(index);}catch{return json({error:'Aircraft feed unavailable'},502,shared);}
-  const result=json({rows},200,{...shared,'Cache-Control':'public, max-age=30, s-maxage=60'});
+  try{rows=await fetchQuery(index);}catch{return json({error:'Aircraft feed unavailable'},502,shared);}
+  const result=json({rows},200,{...shared,'Cache-Control':'public, max-age=60, s-maxage=240'});
   if(cache) ctx.waitUntil(cache.put(key,result.clone()).catch(()=>{}));
   return result;
 }
@@ -76,8 +76,8 @@ export default {
       return json({app:'project-godview',version:env.VERSION_METADATA?.id??null});
     }
     if(url.pathname.startsWith('/api/aircraft/')){
-      const index=hubIndex(url.pathname);
-      return index==null?json({error:'Unknown area'},404):aircraft(url,index,ctx);
+      const index=queryIndex(url.pathname);
+      return index==null?json({error:'Unknown query'},404):aircraft(url,index,ctx);
     }
     const upstream=url.pathname.startsWith(prefix)?feeds.get(url.pathname.slice(prefix.length)):null;
     return upstream?proxyFeed(url,upstream,ctx):json({error:'Unknown endpoint'},404);

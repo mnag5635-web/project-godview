@@ -2,10 +2,11 @@ import { cases, categories } from './cases.js';
 import { fetchProvider, fetchSnapshot, providers, readCached, safeUrl } from './feeds.js';
 import { createPlanet, arcBetween, distanceKm, heading, orbitRadius, place, sunPoint, unplace } from './planet.js';
 import {
-  shipKinds,planeKinds,satKinds,orbitKinds,loadShips,worldTiles,tilesAround,shipTrack,airHubs,planeFrom,loadAircraftSnapshot,aircraftRelay,flightRoute,
+  shipKinds,planeKinds,satKinds,orbitKinds,loadShips,worldTiles,tilesAround,shipTrack,shipFrom,airQueries,operatorOf,famousKind,planeFrom,loadAircraftSnapshot,aircraftRelay,flightRoute,
   parseElements,satelliteFrom,satellitePosition,ecefToGeo,loadElements,loadLaunches,loadAurora,cloudImage
 } from './traffic.js';
 import { photoFor } from './photos.js';
+import { cruiseLines, cruiseByMmsi, cruiseFrom, fleet as cruiseFleet, loadCruises } from './fleet.js';
 
 const EMBED=globalThis.GODVIEW_ASSETS||{};
 const $=id=>document.getElementById(id);
@@ -63,9 +64,13 @@ const satAge=s=>!s.year?'unknown':Number(s.year)>=new Date().getUTCFullYear()?'n
 
 const layers={
   aircraft:{name:'Aircraft',colour:'#ffcf5c',traffic:true,icon:'<path d="M12 2c1 1 1.4 3 1.4 6L21 13v2l-7.600-2-.4 5 2.500 2v1.500L12 20.500 8.500 21.500V20L11 18l-.4-5L3 15v-2l7.600-5C10.600 5 11 3 12 2z"/>',
-    facets:[{key:'kind',title:'Kind',options:planeKinds,colours:planeColours,of:p=>p.kind},{key:'height',title:'Altitude',options:{high:'Above 30,000 ft',mid:'10,000 to 30,000 ft',low:'Below 10,000 ft'},of:height},{key:'type',title:'Aircraft type',of:p=>p.type||'Unknown',top:8}],
+    facets:[{key:'kind',title:'Kind',options:planeKinds,colours:planeColours,of:p=>p.kind},{key:'height',title:'Altitude',options:{high:'Above 30,000 ft',mid:'10,000 to 30,000 ft',low:'Below 10,000 ft'},of:height},{key:'operator',title:'Airline or operator',of:p=>p.operator||'Private or unlisted',top:14},{key:'famous',title:'Famous and special aircraft',of:p=>p.famous,skip:true,top:14},{key:'type',title:'Aircraft type',of:p=>p.type||'Unknown',top:8}],
     sort:(a,b)=>(b.kind==='military')-(a.kind==='military')||b.speed-a.speed,
-    line:p=>[planeKinds[p.kind]+(p.type?', '+p.type:''),number.format(p.feet)+' ft'].join(' at ')},
+    line:p=>[(p.operator||planeKinds[p.kind])+(p.type?', '+p.type:''),number.format(p.feet)+' ft'].join(' at ')},
+  cruises:{name:'Cruises',colour:'#ff5d8f',traffic:true,icon:'<path d="M2.500 14.500h19l-2.500 5h-14zM5 14.500V11h13l1.500 3.500M7 11V8h9l1.500 3M10 8V5h3l.8 3"/>',
+    facets:[{key:'kind',title:'Cruise line',options:Object.fromEntries(Object.entries(cruiseLines).map(([k,v])=>[k,v.name])),colours:Object.fromEntries(Object.entries(cruiseLines).map(([k,v])=>[k,v.colour])),of:s=>s.kind},{key:'heard',title:'Last heard',options:{now:'In the past hour',day:'Earlier today',week:'Earlier this week'},of:s=>Date.now()-s.at<3600000?'now':Date.now()-s.at<86400000?'day':'week'},{key:'moving',title:'Movement',options:{yes:'Under way',no:'In port or stopped'},of:s=>s.speed>=.5?'yes':'no'}],
+    sort:(a,b)=>Object.keys(cruiseLines).indexOf(a.kind)-Object.keys(cruiseLines).indexOf(b.kind)||a.name.localeCompare(b.name),
+    line:s=>cruiseLines[s.kind].name+(Date.now()-s.at>3600000?', last heard '+ago(s.at):s.speed>=.5?', '+s.speed.toFixed(1)+' knots':', stopped')},
   ships:{name:'Ships',colour:'#2fd4c2',traffic:true,icon:'<path d="M3 14h18l-2.500 6h-13zM6 14V9h12v5M10 9V5h4v4"/>',
     facets:[{key:'kind',title:'Kind',options:shipKinds,colours:shipColours,of:s=>s.kind},{key:'moving',title:'Movement',options:{yes:'Under way',no:'Stopped'},of:s=>s.speed>=.5?'yes':'no'},{key:'flag',title:'Flag',of:s=>s.flag||'none',label:v=>v==='none'?'Not reported':regionName(v),top:10}],
     sort:(a,b)=>b.named-a.named||(b.length||0)-(a.length||0),
@@ -95,7 +100,7 @@ const spots=e=>e.coords?[{label:e.short||e.place,coords:e.coords}]:e.mentions||[
 for(const event of cases.flatMap(c=>c.events)) event.layer=layerFor(event);
 const placeName=e=>String(e.place||'').replace(/ · (?:headline mention|named together)$/,'');
 const stalePlanes=()=>layers.aircraft.at>0&&Date.now()-layers.aircraft.at>1200000;
-const itemColour=item=>item.layer==='aircraft'&&Date.now()-item.at>1200000?'#8f8a78':item.layer==='ships'?shipColours[item.kind]:item.layer==='aircraft'?planeColours[item.kind]:item.layer==='satellites'?satColours[item.kind]:
+const itemColour=item=>item.layer==='aircraft'&&Date.now()-item.at>1200000?'#8f8a78':item.layer==='cruises'?cruiseLines[item.kind].colour:item.layer==='ships'?shipColours[item.kind]:item.layer==='aircraft'?planeColours[item.kind]:item.layer==='satellites'?satColours[item.kind]:
   item.layer==='news'||state.story?categories[item.category]?.color||layerColours.news:layerColours[item.layer];
 
 function passes(layer,item,except){
@@ -132,6 +137,7 @@ const globe=planet||nothing;
 const craft=planet?{
   satellites:planet.addTraffic('satellites',{icon:'satellite',capacity:26000,near:22,far:2.3,opacity:.95,farOpacity:.62,dotBelow:8.5}),
   ships:planet.addTraffic('ships',{icon:'ship',capacity:60000,near:17,far:2.3,opacity:.96,farOpacity:.85,dotBelow:5}),
+  cruises:planet.addTraffic('cruises',{icon:'ship',capacity:600,near:40,far:13,opacity:1,farOpacity:1,dotBelow:5}),
   aircraft:planet.addTraffic('aircraft',{icon:'plane',capacity:26000,near:27,far:7.5,opacity:1,farOpacity:.95,dotBelow:4.6})
 }:{};
 const rgb=new Map();
@@ -139,7 +145,7 @@ const colourOf=hex=>{if(!rgb.has(hex)) rgb.set(hex,globe.colour(hex));return rgb
 const FROZEN=600000;
 
 function surfaceMotion(item){
-  const age=Math.max(0,Date.now()-item.at), live=age<FROZEN*2, lift=1.0015+(item.alt||0)*.0009;
+  const age=Math.max(0,Date.now()-item.at), live=age<(item.layer==='cruises'?3600000:FROZEN*2), lift=1.0015+(item.alt||0)*.0009;
   const p=place(item.lon,item.lat,lift), d=heading(item.lon,item.lat,item.heading), t=heading(item.lon,item.lat,item.track);
   const speed=live?item.velocity/6371:0;
   return [p.map((v,i)=>v+t[i]*speed*age/1000),t.map(v=>v*speed),d];
@@ -156,7 +162,7 @@ function plot(id){
   });
   cloud.flush();mask(id);
 }
-const craftScale=item=>item.layer==='satellites'?(item.kind==='station'?2.6:item.kind==='starlink'?.8:1.05):item.layer==='ships'?(item.length>200?1.3:1):item.kind==='military'?1.15:1;
+const craftScale=item=>item.layer==='cruises'?(Date.now()-item.at>3600000?.72:1):item.layer==='satellites'?(item.kind==='station'?2.6:item.kind==='starlink'?.8:1.05):item.layer==='ships'?(item.length>200?1.3:1):item.kind==='military'?1.15:1;
 function mask(id){
   const layer=layers[id], cloud=craft[id], filtered=Object.values(layer.filters).some(s=>s.size);
   layer.shown=layer.items.filter(item=>passes(layer,item));
@@ -255,7 +261,27 @@ function frame(_,dt){
     pin.tag.style.visibility=ok?'visible':'hidden';
     if(ok) pin.tag.style.transform=`translate(${p.x+8}px,${p.y-10}px)`;
   }
+  tagCruises(taken,zoom);
   if((tick+=dt)>1){tick=0;live();}
+}
+
+const tags=[];
+function tagCruises(taken,zoom){
+  const layer=layers.cruises,few=layer.shown.length<45||zoom<2.7;let used=0;
+  if(layer.on&&!state.story&&few&&state.earth.labels) for(const ship of layer.shown){
+    if(used>=40) break;
+    if(ship.index==null) continue;
+    const p=planet.project(craft.cruises.positionOf(ship.index));
+    if(!p||p.hidden||p.x<0||p.y<60||p.x>innerWidth||p.y>innerHeight) continue;
+    const wide=ship.name.length*7+10;
+    if(taken.some(b=>Math.abs(b.y-p.y)<16&&b.x<p.x+wide&&b.x+b.wide>p.x)) continue;
+    taken.push({x:p.x,y:p.y,wide});
+    let tag=tags[used];
+    if(!tag){tag=node('span',{class:'ship'});tags.push(tag);$('tags').append(tag);}
+    if(tag.textContent!==ship.name) tag.textContent=ship.name;
+    tag.style.color=itemColour(ship);tag.style.visibility='visible';tag.style.transform=`translate(${p.x+19}px,${p.y-9}px)`;used++;
+  }
+  for(let i=used;i<tags.length;i++) tags[i].style.visibility='hidden';
 }
 
 /* ---------- Selection ---------- */
@@ -305,7 +331,7 @@ function select(item,{fly=true,dist}={}){
   markRows();drawPins();
   const spot=whereIs(item);
   if(fly&&spot){
-    const current=planet?.view.dist||4, far=item.layer==='satellites'?Math.max(2.700,orbitRadius(spot.alt)*2.2):item.layer==='aircraft'?1.75:item.layer==='ships'?1.55:2.5;
+    const current=planet?.view.dist||4, far=item.layer==='satellites'?Math.max(2.700,orbitRadius(spot.alt)*2.2):item.layer==='aircraft'?1.75:item.layer==='ships'||item.layer==='cruises'?1.55:2.5;
     globe.fly([spot.lon,spot.lat],{dist:dist||(item.layer==='satellites'?far:Math.min(current,far))});
   }
   syncHash();say(item.title||item.name);
@@ -403,9 +429,10 @@ function craftDetail(item,mine){
       fill({pos:degrees(g.lon,g.lat),alt:number.format(Math.round(g.alt))+' km',speed:speed.toFixed(2)+' km/s'});
       drawFootprint(g);if(++turn%15===0) drawOrbit(item);
     };
-  }else if(item.layer==='ships'){
+  }else if(item.layer==='ships'||item.layer==='cruises'){
+    if(item.layer==='cruises'&&Date.now()-item.at>3600000) body.append(node('p',{class:'warn'},'Last heard '+ago(item.at)+', then out of range of shore receivers. It has probably moved since.'));
     body.append(node('div',{class:'buttons'},followButton(),outLink('Open on MarineTraffic','https://www.marinetraffic.com/en/ais/details/ships/mmsi:'+item.mmsi)),
-      facts([['Speed',item.speed.toFixed(1)+' knots'],['Course',Math.round(item.course)+'°'],['Status',item.status],['Flag',item.flag&&regionName(item.flag)],['Size',item.length&&item.length+' m'+(item.beam?' by '+item.beam+' m':'')],['Position',degrees(spot.lon,spot.lat),'pos'],['MMSI',item.mmsi],['Heard',ago(item.at)]]),
+      facts([['Cruise line',item.layer==='cruises'?cruiseLines[item.kind].name:null],['Speed',item.speed.toFixed(1)+' knots'],['Course',Math.round(item.course)+'°'],['Status',item.status],['Heading for',item.destination],['Due (UTC)',item.eta],['Flag',item.flag&&regionName(item.flag)],['Size',item.length&&item.length+' m'+(item.beam?' by '+item.beam+' m':'')],['Position',degrees(spot.lon,spot.lat),'pos'],['MMSI',item.mmsi],['Heard',ago(item.at)]]),
       node('p',{class:'quiet'},'Reported by the ship’s own AIS transponder, via Open Waters.'));
     liveFacts=()=>{const s=whereIs(item);if(s) fill({pos:degrees(s.lon,s.lat)});};
     shipTrack(item.mmsi).then(points=>{
@@ -417,12 +444,12 @@ function craftDetail(item,mine){
     if(old) body.append(node('p',{class:'warn'},'Last seen here '+ago(item.at)+'. This is not its position now.'));
     const route=node('div');
     body.append(route,node('div',{class:'buttons'},!old&&followButton(),item.call&&outLink('Open on FlightAware','https://www.flightaware.com/live/flight/'+encodeURIComponent(item.call)),outLink('Open on adsb.lol','https://adsb.lol/?icao='+encodeURIComponent(item.hex))),
-      facts([['Altitude',number.format(item.feet)+' ft'],['Ground speed',item.speed+' knots'],['Heading',item.heading+'°'],['Type',item.type],['Registration',item.reg],['Position',degrees(spot.lon,spot.lat),'pos'],['Transponder',item.hex.toUpperCase()],['Heard',ago(item.at)]]));
+      facts([['Altitude',number.format(item.feet)+' ft'],['Ground speed',item.speed+' knots'],['Heading',item.heading+'°'],['Type',item.type],['Registration',item.reg],['Operator',item.operator],['Position',degrees(spot.lon,spot.lat),'pos'],['Transponder',item.hex.toUpperCase()],['Heard',ago(item.at)]]));
     liveFacts=()=>{const s=whereIs(item);if(s&&!old) fill({pos:degrees(s.lon,s.lat)});};
     flightRoute(item.call).then(found=>{
       if(mine!==ticket||!found) return;
       const end=p=>node('div',{},node('b',{},p.code),node('small',{},p.city||p.name));
-      route.append(node('div',{class:'route'},end(found.from),svg('<path d="M2 12h20M16 7l6 5-6 5"/>'),end(found.to)),found.airline?node('p',{class:'quiet'},found.airline+'. Usual route for this flight number.'):'');
+      route.replaceChildren(node('div',{class:'route'},end(found.from),svg('<path d="M2 12h20M16 7l6 5-6 5"/>'),end(found.to)),found.airline?node('p',{class:'quiet'},found.airline+'. Usual route for this flight number.'):'');
       const at=whereIs(item);if(!at) return;
       planet?.setRibbon('route',[{points:arcBetween(found.from.coords,[at.lon,at.lat],.03),color:'#ffcf5c',width:2.2,opacity:.9},{points:arcBetween([at.lon,at.lat],found.to.coords,.03),color:'#ffcf5c',width:2.2,flow:4,opacity:.75}]);
     }).catch(()=>{});
@@ -430,7 +457,7 @@ function craftDetail(item,mine){
   body.append(slot);showDetail(body);
   photoFor(item).then(photo=>{
     if(mine!==ticket||!photo) return;
-    const picture=figure({...photo,note:photo.exact?'This exact aircraft.':'Example of its type.'});
+    const picture=figure({...photo,note:photo.exact?(item.layer==='cruises'?'This ship.':'This exact aircraft.'):'Example of its type.'});
     if(picture) body.before(picture);
     if(photo.about) slot.append(node('div',{class:'block'},node('h3',{},'About the '+photo.aboutTitle),node('p',{class:'quiet'},photo.about.length>330?photo.about.slice(0,330).replace(/\s\S*$/,'')+'…':photo.about),node('div',{class:'buttons'},outLink('Read on Wikipedia',photo.aboutUrl))));
   }).catch(()=>{});
@@ -461,7 +488,7 @@ function here(spot,mine=false){
     if(!layers[layer].on||item.index==null) return null;
     const v=vectorOf(item),[lon,lat]=unplace(v);return [distanceKm(spot,[lon,lat]),item];
   }).filter(p=>p&&p[0]<limit).sort((a,b)=>a[0]-b[0]);
-  const planes=close('aircraft',500),ships=close('ships',300),sats=close('satellites',1200).filter(([,s])=>s.orbit==='leo'),events=[...new Set(visibleEvents())].map(e=>[Math.min(...spots(e).map(s=>distanceKm(spot,s.coords)),1e9),e]).filter(([d])=>d<900).sort((a,b)=>priority(b[1])-priority(a[1]));
+  const planes=close('aircraft',500),ships=[...close('cruises',300),...close('ships',300)],sats=close('satellites',1200).filter(([,s])=>s.orbit==='leo'),events=[...new Set(visibleEvents())].map(e=>[Math.min(...spots(e).map(s=>distanceKm(spot,s.coords)),1e9),e]).filter(([d])=>d<900).sort((a,b)=>priority(b[1])-priority(a[1]));
   const section=(title,list,empty)=>node('div',{class:'block'},node('h3',{},title),...(list.length?list.slice(0,5).map(([d,item])=>item.layer in craft?craftRow(item,Math.round(d)+' km away'):eventRow(item)):[node('p',{class:'quiet'},empty)]));
   showDetail(node('div',{class:'info'},node('p',{class:'sort'},mine?'Where you are':'This spot right now'),node('h2',{},country||'Open water'),
     node('p',{class:'quiet'},degrees(...spot)+'. '+(sun>6?'The sun is up.':sun>-0.8?'The sun is low on the horizon.':sun>-12?'It is twilight.':'It is night.')),
@@ -506,7 +533,7 @@ function markRows(){for(const row of document.querySelectorAll('.row')) row.setA
 
 function facetBlock(layer,facet){
   const pool=layer.items.filter(item=>(layer.traffic||layer.id==='launches'||within(item))&&passes(layer,item,facet.key)), counts=new Map();
-  for(const item of pool){const value=facet.of(item);counts.set(value,(counts.get(value)||0)+1);}
+  for(const item of pool){const value=facet.of(item);if(value==null&&facet.skip) continue;counts.set(value,(counts.get(value)||0)+1);}
   const chosen=layer.filters[facet.key]||new Set();
   let values=facet.options?Object.keys(facet.options).filter(v=>counts.has(v)||chosen.has(v)):[...counts.keys()].sort((a,b)=>counts.get(b)-counts.get(a));
   const total=values.length;
@@ -528,6 +555,7 @@ function statusLine(layer){
   if(!layer.traffic) return [`${number.format(layer.shown.length)} in this time window`];
   if(layer.failed) return [layer.failed,true];
   if(layer.id==='aircraft'&&layer.at&&Date.now()-layer.at>FROZEN*2) return [`Seen ${when(new Date(layer.at).toISOString())}, ${ago(layer.at)}. These are past positions, not live ones.`,true];
+  if(layer.id==='cruises'&&layer.items.length) return [`${layer.shown.length} of ${cruiseFleet.length} known ships placed. Far from shore, a ship shows where it was last heard.`];
   return [layer.items.length?`${number.format(layer.shown.length)} of ${number.format(layer.items.length)} shown${layer.id==='satellites'?', moving live':', updated '+ago(layer.at)}`:'Loading'];
 }
 function setLayer(layer,on){layer.on=on;if(layer.traffic) craft[layer.id]?.setVisible(on&&!state.story);drawPins();drawRail();drawTime();}
@@ -545,7 +573,7 @@ function drawDrawer(reset){
     listing(body,list,layer.traffic,!layer.traffic&&layer.id!=='launches',layer.items.length?'Nothing matches these filters.':layer.failed||'Loading.');
   }else if(state.panel==='now'){
     const list=eventLayers.flatMap(id=>layers[id].on?layers[id].shown:[]).sort((a,b)=>state.sort==='priority'?priority(b)-priority(a):b.time.localeCompare(a.time));
-    const moving=['aircraft','ships','satellites'].reduce((n,id)=>n+(layers[id].on&&!(id==='aircraft'&&stalePlanes())?layers[id].shown.length:0),0);
+    const moving=['aircraft','cruises','ships','satellites'].reduce((n,id)=>n+(layers[id].on&&!(id==='aircraft'&&stalePlanes())?layers[id].shown.length:0),0);
     head=drawerHead('Right now',`${number.format(moving)} craft and ${number.format(list.length)} reports on the globe`,null);
     listing(body,list,false,true,state.refreshing?'Checking the sources.':'Nothing matches. Clear a filter or widen the time window.');
   }else if(state.panel==='stories'){
@@ -628,7 +656,7 @@ function searchAll(text){
     let n=0;const cap=layer.traffic?5:6;
     const hits=[];
     for(const item of layer.items){
-      const title=String(item.title||item.name).toLowerCase(), extra=layer.traffic?[item.reg,item.type,item.hex,item.mmsi,item.norad].join(' ').toLowerCase():[item.place,item.provider].join(' ').toLowerCase();
+      const title=String(item.title||item.name).toLowerCase(), extra=layer.traffic?[item.reg,item.type,item.hex,item.mmsi,item.norad,item.operator,item.famous,item.layer==='cruises'?cruiseLines[item.kind].name:''].join(' ').toLowerCase():[item.place,item.provider].join(' ').toLowerCase();
       const score=title===term?0:title.startsWith(term)?1:title.includes(' '+term)?2:title.includes(term)?3:extra.includes(term)?4:9;
       if(score<9) hits.push([score,item]);
     }
@@ -751,17 +779,30 @@ async function refresh(force=false){
 }
 
 const fleet=new Map();
-function landShips(list){for(const ship of list){const old=fleet.get(ship.mmsi);if(!old||old.at<=ship.at) fleet.set(ship.mmsi,old?Object.assign(old,ship):ship);}}
+function landShips(list){for(const ship of list){if(landCruise(ship)) continue;const old=fleet.get(ship.mmsi);if(!old||old.at<=ship.at) fleet.set(ship.mmsi,old?Object.assign(old,ship):ship);}}
 function settleShips(){
   const layer=layers.ships,limit=Date.now()-2700000;
   for(const [mmsi,ship] of fleet) if(ship.at<limit&&ship!==state.selected) fleet.delete(mmsi);
+  if(liners.size) settleCruises();
   layer.items=[...fleet.values()];layer.at=Date.now();layer.failed=null;plot('ships');later();
 }
 let laterTimer=0;
-const later=()=>{clearTimeout(laterTimer);laterTimer=setTimeout(()=>{drawRail();if(['now','aircraft','ships','satellites'].includes(state.panel)) drawDrawer();},300);};
+const later=()=>{clearTimeout(laterTimer);laterTimer=setTimeout(()=>{drawRail();if(['now','aircraft','cruises','ships','satellites'].includes(state.panel)) drawDrawer();},300);};
 async function refreshShips(){
   try{let n=0;await loadShips(3,worldTiles(3),list=>{landShips(list);if(++n%16===0) settleShips();});settleShips();}
   catch{if(!fleet.size){layers.ships.failed='Ship positions are not answering right now. Trying again shortly.';later();}}
+}
+const liners=new Map();
+function landCruise(ship){const cruise=cruiseFrom(ship);if(!cruise) return false;const old=liners.get(cruise.mmsi);if(!old||old.at<=cruise.at) liners.set(cruise.mmsi,old?Object.assign(old,Object.fromEntries(Object.entries(cruise).filter(([,v])=>v!=null))):cruise);return true;}
+function settleCruises(){layers.cruises.items=[...liners.values()];layers.cruises.at=Date.now();layers.cruises.failed=null;plot('cruises');later();}
+async function refreshCruises(){
+  try{
+    await loadCruises(async ids=>{
+      const response=await fetch('https://ais.openwaters.io/v1/vessels?max_age=604800&mmsi='+ids.join(','),{signal:AbortSignal.timeout(15000)});
+      if(!response.ok) throw Error('HTTP '+response.status);
+      return (await response.json()).features||[];
+    },features=>{for(const f of features) if(f.geometry) landCruise(shipFrom({...f.properties,age_s:f.properties.seen?(Date.now()-Date.parse(f.properties.seen))/1000:f.properties.age_s},f.geometry.coordinates));settleCruises();});
+  }catch{if(!liners.size){layers.cruises.failed='Cruise ship positions are not answering right now. Trying again shortly.';later();}}
 }
 let lastClose='';
 async function refreshShipsNearby(){
@@ -773,13 +814,13 @@ async function refreshShipsNearby(){
 }
 
 const sky=new Map(),hubAt=new Map();
-function landPlanes(rows){for(const row of rows){const plane=planeFrom(row),old=sky.get(plane.hex);if(!old||old.at<=plane.at) sky.set(plane.hex,old?Object.assign(old,plane):plane);}}
+function landPlanes(rows){for(const row of rows){const plane=planeFrom(row);plane.operator=operatorOf(plane);plane.famous=famousKind(plane);const old=sky.get(plane.hex);if(!old||old.at<=plane.at) sky.set(plane.hex,old?Object.assign(old,plane):plane);}}
 function settlePlanes(){
   const layer=layers.aircraft,newest=Math.max(0,...[...sky.values()].map(p=>p.at));
   for(const [hex,plane] of sky) if(plane.at<newest-1200000&&plane!==state.selected) sky.delete(hex);
   layer.items=[...sky.values()];layer.at=newest;layer.failed=layer.items.length?null:'No aircraft positions yet.';plot('aircraft');later();
 }
-const relayHub=aircraftRelay();
+const relaySky=aircraftRelay();
 async function refreshAircraft(){
   try{
     const data=await loadAircraftSnapshot();
@@ -787,15 +828,21 @@ async function refreshAircraft(){
   }catch{}
   if(!sky.size){layers.aircraft.failed='No aircraft feed is connected. Free aircraft data cannot be read straight from a browser, so this layer needs the Godview relay.';later();}
 }
-let hubBusy=false,hubMisses=0;
-async function pollHub(){
-  if(!relayHub||hubMisses>4||hubBusy||document.hidden||!layers.aircraft.on) return;
-  const v=planet?.view||{lon:0,lat:30}, now=Date.now();
-  const next=airHubs.map(([lat,lon],i)=>[distanceKm([v.lon,v.lat],[lon,lat])/3000-(now-(hubAt.get(i)||now-600000))/120000,i]).filter(([,i])=>now-(hubAt.get(i)||0)>90000).sort((a,b)=>a[0]-b[0])[0];
-  if(!next) return;
-  hubBusy=true;hubAt.set(next[1],now);
-  try{landPlanes(await relayHub(next[1]));hubMisses=0;settlePlanes();}catch{hubMisses++;}finally{hubBusy=false;}
+let asking=false,misses=0,whole=true;
+async function pollSky(){
+  if(!relaySky||misses>4||asking||document.hidden||!layers.aircraft.on) return;
+  asking=true;
+  try{
+    if(whole){
+      try{const data=await relaySky.all();landPlanes(data.rows);if(data.rows.length) settlePlanes();misses=0;skyWait=20000;return;}
+      catch{whole=false;}
+    }
+    const now=Date.now(),index=airQueries.map((_,i)=>[(now-(hubAt.get(i)||0))/(i===0?60:i<15?200:i<80?600:2400),-i]).sort((a,b)=>b[0]-a[0]||b[1]-a[1])[0][1]*-1;
+    hubAt.set(index,now);landPlanes(await relaySky.one(index));settlePlanes();misses=0;skyWait=5500;
+  }catch{misses++;}finally{asking=false;}
 }
+let skyWait=1500;
+const skyLoop=()=>setTimeout(()=>pollSky().finally(skyLoop),skyWait);
 
 async function refreshSatellites(){
   const layer=layers.satellites;
@@ -839,6 +886,7 @@ function showSources(){
     craftRowInfo('satellites','CelesTrak','https://celestrak.org/','Orbits of every active satellite. Positions are calculated in your browser.'),
     craftRowInfo('ships','Open Waters AIS','https://openwaters.io/ais/','Ship positions from coastal stations worldwide. Dense areas fill in as you zoom.'),
     craftRowInfo('aircraft','adsb.lol','https://adsb.lol/','Aircraft positions from volunteer receivers, under the Open Database License.'),
+    craftRowInfo('cruises','Cruise fleets','https://openwaters.io/ais/','Named cruise ships tracked one by one through the same ship feed, up to a week back.'),
     craftRowInfo('launches','Launch Library 2','https://thespacedevs.com/llapi','Upcoming rocket launches.'),
     ...providers.map(p=>{const s=state.status.get(p.id);return row(p.name,p.docs,p.about,s&&s.state!=='unavailable',!s?'Checking':s.state==='unavailable'?'Not answering':'Checked '+ago(s.at));}),
     node('p',{},'Pictures: Planespotters.net and Wikipedia. Flight routes: adsbdb. Feed reader: rss2json. Earth imagery: NASA. Borders: Natural Earth.'),
@@ -859,7 +907,7 @@ function syncHash(){
   try{history.replaceState(null,'','#'+params);}catch{}
 }
 function openWanted(){
-  const id=state.wanted, item=[...layers.satellites.items,...layers.ships.items,...layers.aircraft.items].find(i=>i.id===id);
+  const id=state.wanted, item=[...layers.satellites.items,...layers.cruises.items,...layers.ships.items,...layers.aircraft.items].find(i=>i.id===id);
   if(item){state.wanted=null;select(item);}
 }
 const showClock=()=>{const now=new Date();$('clock').textContent=now.toISOString().slice(11,19)+' UTC';$('clock').dateTime=now.toISOString();};
@@ -876,8 +924,8 @@ addEventListener('resize',frameGlobe);
 const story=cases.find(c=>c.id===start.get('case'));
 if(story) {state.panel='stories';const at=story.events.findIndex(e=>e.id===start.get('event'));openStory(story,story.events.length-1,story.events[Math.max(0,at)]);drawRail();}
 
-refresh();refreshSatellites();refreshShips().then(()=>{if(state.wanted) openWanted();});refreshAircraft().then(()=>{if(state.wanted) openWanted();});refreshLaunches();showAurora(true);
+refresh();refreshSatellites();refreshShips().then(()=>{if(state.wanted) openWanted();});refreshAircraft().then(()=>{if(state.wanted) openWanted();});refreshLaunches();refreshCruises();skyLoop();showAurora(true);
 const every=(ms,run)=>setInterval(()=>{if(!document.hidden) run();},ms);
-every(30000,()=>refresh());every(120000,refreshShips);every(4000,refreshShipsNearby);every(600000,refreshAircraft);every(2500,pollHub);every(1800000,refreshLaunches);every(4*3600000,refreshSatellites);
+every(30000,()=>refresh());every(120000,refreshShips);every(4000,refreshShipsNearby);every(600000,refreshAircraft);every(900000,refreshCruises);every(1800000,refreshLaunches);every(4*3600000,refreshSatellites);
 every(900000,()=>{if(state.earth.aurora) showAurora(true);});every(60000,()=>refilter());
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){refresh();if(Date.now()-layers.ships.at>120000) refreshShips();}});

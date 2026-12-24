@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {airHubs,compactAircraft,launchFrom,parseElements,planeFrom,planeKind,satelliteFrom,satellitePosition,ecefToGeo,satKind,shipFrom,shipKind,tilesAround,worldTiles} from '../dist/traffic.js';
+import {airHubs,airQueries,compactAircraft,famousKind,operatorOf,launchFrom,parseElements,planeFrom,planeKind,satelliteFrom,satellitePosition,ecefToGeo,satKind,shipFrom,shipKind,tilesAround,worldTiles} from '../dist/traffic.js';
 import {arcBetween,distanceKm,place,sunPoint,unplace} from '../dist/planet.js';
 import {photoPage} from '../dist/photos.js';
 import {rssArticles} from '../dist/news.js';
 import {normalize,providers} from '../dist/feeds.js';
-import {hubIndex} from '../hosting/aircraft.mjs';
+import {createSky,queryIndex} from '../hosting/aircraft.mjs';
+import {cruiseBatches,cruiseFrom,cruiseLines,fleet} from '../dist/fleet.js';
 import worker from '../hosting/worker.mjs';
 
 const head='OBJECT_NAME,OBJECT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATION,RA_OF_ASC_NODE,ARG_OF_PERICENTER,MEAN_ANOMALY,EPHEMERIS_TYPE,CLASSIFICATION_TYPE,NORAD_CAT_ID,ELEMENT_SET_NO,REV_AT_EPOCH,BSTAR,MEAN_MOTION_DOT,MEAN_MOTION_DDOT';
@@ -84,12 +85,47 @@ test('weather alerts without a shape fall back to their state',()=>{
 });
 
 test('the aircraft relay only serves known areas and allows the public site',async context=>{
-  assert.equal(hubIndex('/api/aircraft/0'),0);assert.equal(hubIndex('/api/aircraft/999'),null);assert.equal(hubIndex('/api/aircraft/../x'),null);
+  assert.equal(queryIndex('/api/aircraft/0'),0);assert.equal(queryIndex('/api/aircraft/999'),null);assert.equal(queryIndex('/api/aircraft/../x'),null);
   const urls=[];
   context.mock.method(globalThis,'fetch',async url=>{urls.push(url);return Response.json({now:1.8e12,ac:[{hex:'abc',lat:1,lon:2,alt_baro:1000}]});});
   const ask=path=>worker.fetch(new Request('https://godview.example'+path),{},{waitUntil(){}});
   const good=await ask('/api/aircraft/0?url=https://untrusted.example');
   assert.equal(good.headers.get('access-control-allow-origin'),'*');assert.equal((await good.json()).rows.length,1);
   assert.equal((await ask('/api/aircraft/999')).status,404);
-  assert.ok(urls.length===1&&urls[0].startsWith('https://api.adsb.lol/v2/point/'));
+  assert.ok(urls.length===1&&urls[0]==='https://api.adsb.lol/v2/mil');
+});
+
+test('airlines and famous aircraft are recognised',()=>{
+  assert.equal(operatorOf({call:'BAW123'}),'British Airways');
+  assert.equal(operatorOf({call:'N123AB'}),null);
+  assert.equal(famousKind({type:'A388'}),'Airbus A380 superjumbo');
+  assert.equal(famousKind({call:'AF1',type:'B742'}),'US presidential and command jets');
+  assert.equal(famousKind({type:'B738'}),null);
+  assert.equal(new Set(airQueries).size,airQueries.length);
+});
+
+test('the sky sweeper starts with military, slows when asked and keeps military labels',async()=>{
+  let time=1.8e12;const waits=[],asked=[];
+  const row=(hex,kind,at)=>[hex,'','','B738',kind,1,2,1000,400,90,'',at];
+  const sky=createSky({now:()=>time,wait:async ms=>waits.push(ms),fetchRows:async index=>{
+    asked.push(index);
+    if(index===0) return [row('aaa','military',time/1000)];
+    if(index===1) return [row('aaa','airliner',time/1000+1),row('bbb','airliner',time/1000),row('old','airliner',time/1000-4000)];
+    throw Object.assign(Error('slow down'),{status:429});
+  }});
+  await sky.step();time+=5000;await sky.step();time+=5000;await sky.step();
+  assert.deepEqual(asked,[0,1,2]);assert.deepEqual(waits,[15000]);
+  const rows=sky.rows();
+  assert.deepEqual(rows.map(r=>[r[0],r[4]]),[['aaa','military'],['bbb','airliner']]);
+});
+
+test('the cruise roster is complete, unique and sent in accepted batches',()=>{
+  const count=line=>fleet.filter(ship=>ship.line===line).length;
+  assert.equal(count('carnival'),29);assert.equal(count('princess'),17);
+  assert.equal(new Set(fleet.map(ship=>ship.mmsi)).size,fleet.length);
+  assert.ok(fleet.every(ship=>String(ship.mmsi).length===9&&cruiseLines[ship.line]));
+  assert.ok(cruiseBatches.every(batch=>batch.length<=10));assert.equal(cruiseBatches.flat().length,fleet.length);
+  const jubilee=cruiseFrom(shipFrom({mmsi:311001390,name:'CARNIVAL JUBILEE',type:60,sog:16,imo:9851737,destination:'BSDJY>USGLS'},[-80,25]));
+  assert.deepEqual([jubilee.name,jubilee.kind,jubilee.imo,jubilee.destination],['Carnival Jubilee','carnival',9851737,'BSDJY>USGLS']);
+  assert.equal(cruiseFrom(shipFrom({mmsi:1},[0,0])),undefined);
 });

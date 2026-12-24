@@ -23,13 +23,14 @@ Run `npm test` or `node --test` to validate event normalization and historical r
 | --- | --- | --- |
 | Satellites | [CelesTrak](https://celestrak.org/) active catalog | Direct, cached four hours, then calculated on the device with SGP4 |
 | Ships | [Open Waters AIS](https://openwaters.io/ais/) | Direct, every two minutes, denser as you zoom |
+| Cruise ships | A named roster of 239 ships from 16 groups of lines, tracked by identifier through Open Waters | Direct, including ships last heard up to a week ago |
 | Aircraft | [adsb.lol](https://adsb.lol/) (ODbL) | Through the relay. Without one, from the last Pages snapshot, shown in grey with its age |
 | News | 26 publishers' RSS feeds and GDELT | Direct where allowed, otherwise through [rss2json](https://rss2json.com/), plus Pages snapshots |
 | Disasters, weather, cyber | USGS, NASA EONET, GDACS, US National Weather Service, CISA | Direct, plus snapshots |
 | Launches, aurora | Launch Library 2, NOAA SWPC | Direct |
 | Pictures and routes | Planespotters.net, Wikipedia, adsbdb | Direct, when something is selected |
 
-Free aircraft feeds do not allow browser access, so live planes need `hosting/worker.mjs`. Deploy it, then put its address in `dist/config.js`. `npm start` includes the same relay on your own computer.
+Free aircraft feeds do not allow browser access, so live planes need `hosting/worker.mjs` or a running `server.mjs` (see `hosting/DEPLOY.md`). Put its address in `dist/config.js`. `npm start` includes the same relay on your own computer.
 
 Coverage is not complete. Receivers are mostly on land, so the open ocean looks emptier than it is, and some vessels and aircraft do not transmit. Satellite heights are compressed so every orbit fits on screen. News is placed by the location named in its headline, and an arc joins places named together. Weather alerts without a map shape sit at the middle of their state.
 
