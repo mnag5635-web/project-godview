@@ -28,11 +28,13 @@ if(!healthy.length) console.warn('No providers available during this snapshot ru
 
 // Aircraft: sweep the busy airspace one circle at a time, and stop as soon as the feed asks us to.
 async function collectAircraft(){
-  const rows=new Map();let misses=0,answered=0;
-  for(let index=0;index<airHubs.length&&misses<6;index++){
+  const rows=new Map(),finish=Date.now()+240000;let misses=0,answered=0;
+  for(let turn=0;turn<airHubs.length&&misses<5&&Date.now()<finish;turn++){
+    // Step around the world, so a sweep that is cut short still covers every continent.
+    const index=turn*41%airHubs.length;
     try{for(const row of await fetchHub(index)){const held=rows.get(row[0]);if(!held||held[11]<row[11]) rows.set(row[0],row);}answered++;misses=0;}
-    catch(error){misses++;if(error.status===429) await new Promise(done=>setTimeout(done,4000));}
-    await new Promise(done=>setTimeout(done,350));
+    catch(error){misses++;if(error.status===429) await new Promise(done=>setTimeout(done,12000));}
+    await new Promise(done=>setTimeout(done,1100));
   }
   if(!rows.size) throw Error('no aircraft positions');
   await writeFile(resolve(output,'aircraft.json'),JSON.stringify({at:Date.now(),rows:[...rows.values()]}));
